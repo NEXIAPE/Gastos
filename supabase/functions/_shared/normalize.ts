@@ -100,3 +100,18 @@ export function looksRecurring(merchantClean: string): boolean {
   const m = (merchantClean || "").toUpperCase();
   return RECURRING_HINTS.some((h) => m.includes(h));
 }
+
+// Pago de TU PROPIA tarjeta de crédito (desde la app/web del banco): mueve tu
+// propio dinero para saldar la deuda, no es un consumo nuevo. Sin esto, el
+// monto del pago se contaría como gasto además de cada compra que ya lo
+// generó — doble conteo. Cubre "PAGO TARJ WEB APP" (visto en el estado de
+// cuenta real) y variantes comunes de "pagaste/recibimos tu pago de tarjeta".
+const CARD_PAYMENT_WORDS = [
+  "pago tarj", "pago de tarjeta", "pago de su tarjeta", "pago de tu tarjeta",
+  "recibimos tu pago", "pago tdc", "pago de tdc",
+];
+export function looksLikeOwnCardPayment(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const t = text.toLowerCase();
+  return CARD_PAYMENT_WORDS.some((w) => t.includes(w));
+}

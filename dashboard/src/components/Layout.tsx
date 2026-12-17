@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import HealthBanner from "./HealthBanner";
 
@@ -11,7 +11,7 @@ const links: [string, string][] = [
   ["/ajustes", "Ajustes"],
 ];
 
-export default function Layout() {
+export default function Layout({ email }: { email: string | null }) {
   return (
     <div className="app">
       <aside className="sidebar">
@@ -22,7 +22,14 @@ export default function Layout() {
           ))}
         </nav>
         <div style={{ padding: "16px 20px" }}>
-          <button className="link" onClick={() => supabase.auth.signOut()}>Cerrar sesión</button>
+          {email ? (
+            <>
+              <p className="muted">Sesión: {email}</p>
+              <button className="link" onClick={() => supabase.auth.signOut()}>Cerrar sesión</button>
+            </>
+          ) : (
+            <Link to="/entrar">Iniciar sesión</Link>
+          )}
         </div>
       </aside>
       <main className="main">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./lib/supabase";
 import Auth from "./components/Auth";
@@ -15,6 +15,13 @@ import Ajustes from "./pages/Ajustes";
 // enlace mágico). El dashboard queda accesible por link a cualquiera mientras
 // esto sea `false`. Vuelve a poner `true` en cuanto tengas acceso a tu correo.
 const REQUIRE_LOGIN = false;
+
+// El widget de iPhone abre "/?ver=pendientes": lleva directo a "Por revisar".
+function Inicio() {
+  const [params] = useSearchParams();
+  if (params.get("ver") === "pendientes") return <Navigate to="/transacciones?tab=revisar" replace />;
+  return <Resumen />;
+}
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -34,8 +41,9 @@ export default function App() {
 
   return (
     <Routes>
-      <Route element={<Layout />}>
-        <Route path="/" element={<Resumen />} />
+      <Route path="/entrar" element={session ? <Navigate to="/" replace /> : <Auth />} />
+      <Route element={<Layout email={session?.user.email ?? null} />}>
+        <Route path="/" element={<Inicio />} />
         <Route path="/analisis" element={<Analisis />} />
         <Route path="/transacciones" element={<Transacciones />} />
         <Route path="/presupuestos" element={<Presupuestos />} />
@@ -46,7 +54,7 @@ export default function App() {
         <Route path="/comercios" element={<Navigate to="/analisis" replace />} />
         <Route path="/categorias" element={<Navigate to="/analisis" replace />} />
         <Route path="/canal" element={<Navigate to="/analisis" replace />} />
-        <Route path="/revisar" element={<Navigate to="/transacciones" replace />} />
+        <Route path="/revisar" element={<Navigate to="/transacciones?tab=revisar" replace />} />
         <Route path="/recibido" element={<Navigate to="/transacciones" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

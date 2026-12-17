@@ -48,12 +48,18 @@ async function monthTotals(year: number, month: number) {
       (refunds.data ?? []).reduce((a, r) => a + (r.amount_pen ?? 0), 0)).toFixed(2),
   );
   const byCat = new Map<string, number>();
+  // Gastos del mes que siguen sin clasificar: cuántos son y cuánto suman.
+  const unclassified = { count: 0, amount: 0 };
   for (const r of spendRows) {
-    if (r.category === "Sin categoría") continue;
+    if (r.category === "Sin categoría") {
+      unclassified.count += 1;
+      unclassified.amount = Number((unclassified.amount + (r.amount_pen ?? 0)).toFixed(2));
+      continue;
+    }
     byCat.set(r.category, Number(((byCat.get(r.category) ?? 0) + (r.amount_pen ?? 0)).toFixed(2)));
   }
   const top = [...byCat.entries()].sort((a, b) => b[1] - a[1])[0];
-  return { total, top: top ? { name: top[0], amount: top[1] } : null };
+  return { total, top: top ? { name: top[0], amount: top[1] } : null, unclassified };
 }
 
 Deno.serve(async (req) => {
@@ -80,6 +86,7 @@ Deno.serve(async (req) => {
     month_total: cur.total,
     prev_month_total: prevData.total,
     top_category: cur.top,
+    unclassified: cur.unclassified,
     currency: "PEN",
   });
 });

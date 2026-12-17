@@ -20,6 +20,7 @@ import {
   looksRecurring,
   type Status,
 } from "../_shared/normalize.ts";
+import { categorizeWholeWord, isReceipt, parseReceipt, sameShop } from "../_shared/interbank.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -31,6 +32,7 @@ const admin = createClient(SUPABASE_URL, SERVICE_ROLE, {
 
 const DEDUP_WINDOW_MIN = 60; // ventana cross-source
 const RETRY_WINDOW_SEC = 90; // guarda anti-reintento mismo origen
+const RECEIPT_WINDOW_MIN = 5; // constancia + aviso de consumo de la misma compra
 
 interface IngestBody {
   source: string;
@@ -98,9 +100,13 @@ Deno.serve(async (req) => {
 
   // --- Normalización ---
   const currency = (body.currency ?? "PEN").toUpperCase() === "USD" ? "USD" : "PEN";
-  const merchant_raw = body.merchant;
+  // Constancias de Interbank: el destinatario/comercio real está en el cuerpo
+  // del correo, no en el asunto ("Constancia de Pago Plin").
+  const receipt = parseReceipt(body.text);
+  const merchant_raw = receipt?.merchant ?? body.merchant;
   const merchant_clean = cleanMerchant(merchant_raw);
-  const inferText = [body.text, body.notes, merchant_raw].filter(Boolean).join(" ");
+  const counterparty = (receipt?.isPerson ? receipt.merchant : null) ?? body.counterparty ?? null;
+  const inferText = [body.text, body.notes, body.merchant].filter(Boolean).join(" ");
 
   // Dirección: la explícita manda; si no, se infiere; si no, needs_review.
   let direction: Direction = body.direction ?? detectDirection(inferText) ?? "out";
@@ -112,7 +118,7 @@ Deno.serve(async (req) => {
 
   // Transferencia a sí mismo: si la contraparte/comercio es el propio usuario
   // (ej. yapearse a tu propio Plin), NO es gasto → direction 'transfer'.
-  const whoText = `${body.counterparty ?? ""} ${merchant_clean}`.toUpperCase();
+  const whoText = `${counterparty ?? ""} ${merchant_clean}`.toUpperCase();
   const selfNames = await getSelfNames();
   if (selfNames.some((n) => whoText.includes(n))) {
     direction = "transfer";
@@ -123,6 +129,13 @@ Deno.serve(async (req) => {
   // tu propio dinero para saldar la deuda, no un consumo nuevo — sin esto se
   // contaría dos veces (la compra original + el pago que la salda).
   if (looksLikeOwnCardPayment(inferText) || looksLikeOwnCardPayment(merchant_clean)) {
+    direction = "transfer";
+    if (status === "needs_review") status = "confirmed";
+  }
+
+  // Constancias que mueven tu propio dinero: pago de tarjeta, transferencia
+  // entre tus cuentas o casa de cambio. Tampoco son gasto.
+  if (receipt?.ownMoney) {
     direction = "transfer";
     if (status === "needs_review") status = "confirmed";
   }
@@ -144,10 +157,13 @@ Deno.serve(async (req) => {
   }
 
   // Categoría: si el evento trae una explícita (ej. atajo manual con selector),
-  // se respeta; si no, se asigna por reglas de comercio.
+  // se respeta; si no, se asigna por reglas de comercio. Con nombres de
+  // personas la regla debe coincidir con la palabra completa.
   const rules = await getRules();
   const category = (body.category && body.category.trim())
     ? body.category.trim()
+    : receipt?.isPerson
+    ? categorizeWholeWord(merchant_clean, rules)
     : categorize(merchant_clean, rules);
   const occurred_at = body.occurred_at ?? new Date().toISOString();
 
@@ -158,7 +174,7 @@ Deno.serve(async (req) => {
     amount: Number(amount.toFixed(2)),
     direction,
     status,
-    counterparty: body.counterparty ?? null,
+    counterparty,
     currency,
     fx_rate,
     amount_pen,
@@ -222,6 +238,27 @@ Deno.serve(async (req) => {
       if (Object.keys(patch).length) await admin.from("transactions").update(patch).eq("id", other.id);
       return json({ status: "ok", deduped: true, id: other.id });
     }
+  }
+
+  // 2c) Interbank manda DOS correos por una compra con débito: el aviso de
+  //     consumo y la constancia de pago. Mismo monto, misma hora y mismo
+  //     comercio, pero uno es constancia y el otro no → es la misma compra.
+  if (row.source === "email_interbank" && row.direction === "out") {
+    const near = RECEIPT_WINDOW_MIN * 60_000;
+    const { data: twins } = await admin
+      .from("transactions")
+      .select("id, merchant_clean, raw_payload")
+      .eq("source", "email_interbank")
+      .eq("direction", "out")
+      .eq("amount", row.amount)
+      .eq("currency", row.currency)
+      .gte("occurred_at", new Date(t - near).toISOString())
+      .lte("occurred_at", new Date(t + near).toISOString());
+    const twin = (twins ?? []).find((c) =>
+      isReceipt((c.raw_payload as { text?: string } | null)?.text) !== isReceipt(body.text) &&
+      sameShop(c.merchant_clean ?? "", row.merchant_clean)
+    );
+    if (twin) return json({ status: "ok", deduped: true, id: twin.id });
   }
 
   // 3) Insertar nuevo (idempotente ante carrera por external_ref).

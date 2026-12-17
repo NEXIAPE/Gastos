@@ -49,10 +49,12 @@ export async function fetchSpendSince(startIso: string): Promise<Transaction[]> 
 }
 
 // ---- Bandeja por revisar ----
+// Solo gastos sin categoría: los pagos de tarjeta y transferencias propias
+// (direction "transfer") no necesitan una. Mismo criterio que widget-summary.
 export async function fetchNeedsReview(): Promise<Transaction[]> {
   const { data, error } = await supabase
     .from("transactions").select(TXN_COLS)
-    .or("status.eq.needs_review,category.eq.Sin categoría")
+    .or('status.eq.needs_review,and(category.eq."Sin categoría",direction.eq.out,status.eq.confirmed)')
     .order("occurred_at", { ascending: false }).limit(500);
   if (error) throw error;
   return (data ?? []) as unknown as Transaction[];

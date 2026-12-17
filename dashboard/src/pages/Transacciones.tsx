@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { fetchNeedsReview, fetchTransactions, type TxnFilters } from "../lib/queries";
 import { CHANNELS, CHANNEL_LABEL, DIRECTIONS, STATUSES } from "../lib/types";
 import { localInputToLimaIso } from "../lib/time";
@@ -13,7 +14,9 @@ type Tab = "todas" | "revisar" | "recibido";
 const TABS: [Tab, string][] = [["todas", "Todas"], ["revisar", "Por revisar"], ["recibido", "Recibido"]];
 
 export default function Transacciones() {
-  const [tab, setTab] = useState<Tab>("todas");
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = TABS.find(([t]) => t === params.get("tab"))?.[0] ?? "todas";
+  const setTab = (t: Tab) => setParams(t === "todas" ? {} : { tab: t }, { replace: true });
   const [rows, setRows] = useState<Transaction[]>([]);
   const [merchant, setMerchant] = useState("");
   const [category, setCategory] = useState("");

@@ -13,7 +13,8 @@ export default function Auth() {
     setLoading(true);
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: window.location.origin },
+      // Solo entra quien ya tiene usuario: no se crean cuentas nuevas desde aquí.
+      options: { emailRedirectTo: window.location.origin, shouldCreateUser: false },
     });
     setLoading(false);
     if (error) setErr(error.message);

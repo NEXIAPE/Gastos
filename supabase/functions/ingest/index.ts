@@ -16,6 +16,7 @@ import {
   detectDirection,
   detectStatus,
   type Direction,
+  looksLikeOwnCardPayment,
   looksRecurring,
   type Status,
 } from "../_shared/normalize.ts";
@@ -116,6 +117,14 @@ Deno.serve(async (req) => {
   if (selfNames.some((n) => whoText.includes(n))) {
     direction = "transfer";
     if (status === "needs_review") status = "confirmed"; // ya sabemos qué es
+  }
+
+  // Pago de tu propia tarjeta de crédito (PAGO TARJ WEB APP, etc.): es mover
+  // tu propio dinero para saldar la deuda, no un consumo nuevo — sin esto se
+  // contaría dos veces (la compra original + el pago que la salda).
+  if (looksLikeOwnCardPayment(inferText) || looksLikeOwnCardPayment(merchant_clean)) {
+    direction = "transfer";
+    if (status === "needs_review") status = "confirmed";
   }
 
   // Monto en soles (tipo de cambio fijo configurable).

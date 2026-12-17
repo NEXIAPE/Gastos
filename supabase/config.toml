@@ -19,3 +19,7 @@ verify_jwt = false
 [functions.quick-categorize]
 # Enlaces de 1 toque desde el correo, protegidos con DIGEST_TOKEN.
 verify_jwt = false
+
+[functions.widget-summary]
+# Lo llama un widget externo (no tiene sesión); protegido con WIDGET_TOKEN.
+verify_jwt = false
